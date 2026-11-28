@@ -148,6 +148,33 @@ table.grid td { width: 2.6em; height: 2.6em; border: 1px solid var(--ink-soft); 
 .dot.hard { position: relative; }
 .dot.hard::after { content: "★"; position: absolute; top: -9px; right: -5px; font-size: .7rem; color: var(--hint); }
 .nudge { margin-left: auto; }
+
+/* これまでの問題の一覧 */
+.listbtn { width: auto; padding: 0 10px; font-size: .8rem; font-weight: 700; }
+dialog.past { overflow: auto; width: min(560px, 100vw); max-width: 100vw; height: 100%; max-height: 100%; margin: 0 auto; padding: 0; border: 0; background: var(--bg); color: var(--ink); }
+dialog.past::backdrop { background: rgba(0,0,0,.35); }
+.past-head { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 10px; border-bottom: 1px solid var(--line); }
+.past-head .row { display: flex; align-items: center; gap: 8px; }
+.past-head h2 { flex: 1; margin: 0; font-family: var(--font-display); font-size: 1.2rem; }
+.past-head .sum { font-size: .78rem; color: var(--ink-soft); margin-top: 2px; }
+.filters { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.filters button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 3px 12px; font-size: .8rem; color: var(--ink-soft); }
+.filters button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.past-list { list-style: none; margin: 0; padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 24px); display: grid; gap: 10px; }
+.past-day { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 10px 6px; }
+.past-day .d { font-size: .8rem; font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; padding: 0 4px; }
+.past-day .d small { font-weight: 500; margin-left: 6px; }
+.past-item { display: grid; grid-template-columns: 3.2em 1fr auto; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; border-top: 1px dashed var(--line); background: transparent; padding: 8px 4px; line-height: 1.35; }
+.past-day .d + .past-item { border-top: 0; }
+.past-item .kind { font-size: .7rem; font-weight: 700; text-align: center; border-radius: 6px; padding: 1px 0; background: var(--bg); color: var(--ink-soft); }
+.past-item .kind.hard { background: var(--hint-soft); color: var(--hint); }
+.past-item .t { font-weight: 700; font-size: .95rem; }
+.past-item .t small { display: block; font-weight: 500; font-size: .72rem; color: var(--ink-soft); }
+.past-item .st { font-size: .75rem; font-weight: 700; color: var(--ink-soft); white-space: nowrap; }
+.past-item .st.ok { color: var(--ok); }
+.past-item .st.todo { color: var(--accent); }
+.past-item.current { background: var(--accent-soft); border-radius: 10px; }
+.past-empty { text-align: center; color: var(--ink-soft); padding: 32px 0; font-size: .9rem; }
 </style>
 </head>
 <body>
@@ -155,6 +182,7 @@ table.grid td { width: 2.6em; height: 2.6em; border: 1px solid var(--ink-soft); 
   <header>
     <div class="brand">きょうの一問<small>1日2問、むずかしいけど面白い。</small></div>
     <div class="streak" title="連続正解日数"><b id="streak">0</b><span>連続日数</span></div>
+    <button class="icon-btn listbtn" id="listBtn" aria-label="これまでの問題の一覧" aria-haspopup="dialog">一覧</button>
     <button class="icon-btn" id="themeBtn" aria-label="表示テーマを切りかえる">◐</button>
   </header>
 
@@ -204,6 +232,20 @@ table.grid td { width: 2.6em; height: 2.6em; border: 1px solid var(--ink-soft); 
 
   <footer>問題数 <span id="total"></span>問。きろくはこの端末のブラウザの中にだけ保存されます。</footer>
 </div>
+<dialog class="past" id="pastDlg" aria-labelledby="pastTitle">
+  <div class="past-head">
+    <div class="row"><h2 id="pastTitle">これまでの問題</h2><button class="icon-btn" id="pastClose" aria-label="一覧を閉じる">✕</button></div>
+    <div class="sum" id="pastSum"></div>
+    <div class="filters" id="pastFilters" role="group" aria-label="しぼりこみ">
+      <button data-f="all" aria-pressed="true">すべて</button>
+      <button data-f="todo" aria-pressed="false">まだ</button>
+      <button data-f="ok" aria-pressed="false">正解</button>
+      <button data-f="give" aria-pressed="false">降参</button>
+      <button data-f="hard" aria-pressed="false">難問だけ</button>
+    </div>
+  </div>
+  <ul class="past-list" id="pastList"></ul>
+</dialog>
 <div class="toast" id="toast"></div>
 
 <script src="problems.js?v=3"></script>
@@ -248,7 +290,7 @@ function render() {
   const r = db.days[key];
   const n = dayNum(d) + 1;
   $('dateLabel').innerHTML = `${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）<small>${n >= 1 ? `第${n}回` : 'プレ公開の問題'}${keyOf(d) === keyOf(t) ? '・きょう' : ''}</small>`;
-  $('prevBtn').disabled = dayNum(d) <= dayNum(t) - 6;
+  $('prevBtn').disabled = dayNum(d) <= dayNum(firstDay());
   $('nextBtn').disabled = keyOf(d) === keyOf(t);
 
   for (const s of SLOTS) {
@@ -329,6 +371,53 @@ function renderResult(r) {
   nb.textContent = other === 'hard' ? '難問にも挑戦する →' : 'ふつうの問題へ →';
 }
 
+// 一覧やさかのぼりで見られる最初の日：第1回の日（それより前に記録があればその日）
+function firstDay() {
+  let f = new Date(LAUNCH[0], LAUNCH[1] - 1, LAUNCH[2]);
+  for (const k of Object.keys(db.days)) {
+    const [y, m, dd] = k.slice(0, 10).split('-').map(Number), x = new Date(y, m - 1, dd);
+    if (x < f) f = x;
+  }
+  return f;
+}
+
+// ---------------------------------------------------------------------------
+// これまでの問題の一覧（新しい日から順に）
+// ---------------------------------------------------------------------------
+let pastFilter = 'all';
+function renderPast() {
+  const list = $('pastList'); list.innerHTML = '';
+  const t = today(), first = firstDay();
+  let total = 0, okN = 0, shown = 0;
+  for (let d = t; d >= first; d = addDays(d, -1)) {
+    const items = [];
+    for (const s of SLOTS) {
+      const p = pickFor(d, s), x = db.days[slotKey(d, s)], st = x && x.done ? x.done : 'todo';
+      total++; if (st === 'ok') okN++;
+      if (pastFilter === 'hard' ? s !== 'hard' : pastFilter !== 'all' && pastFilter !== st) continue;
+      items.push({ s, p, st });
+    }
+    if (!items.length) continue;
+    const li = document.createElement('li'); li.className = 'past-day';
+    const n = dayNum(d) + 1;
+    li.innerHTML = `<div class="d">${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）<small>${n >= 1 ? `第${n}回` : 'プレ公開'}${keyOf(d) === keyOf(t) ? '・きょう' : ''}</small></div>`;
+    for (const { s, p, st } of items) {
+      const b = document.createElement('button');
+      b.className = 'past-item' + (keyOf(d) === keyOf(viewDate) && s === slot ? ' current' : '');
+      const stText = { ok: '✓ 正解', give: '降参', todo: keyOf(d) === keyOf(t) ? 'きょうの問題' : 'まだ' }[st];
+      b.innerHTML = `<span class="kind${s === 'hard' ? ' hard' : ''}">${s === 'hard' ? '難問' : 'ふつう'}</span><span class="t"></span><span class="st ${st}">${stText}</span>`;
+      b.querySelector('.t').textContent = p.title;
+      const sm = document.createElement('small'); sm.textContent = `${GENRES[p.genre]}　${stars(p.level)}`; b.querySelector('.t').appendChild(sm);
+      b.setAttribute('aria-label', `${d.getMonth() + 1}月${d.getDate()}日 ${s === 'hard' ? '難問' : 'ふつう'}「${p.title}」${stText}`);
+      b.addEventListener('click', () => { viewDate = d; slot = s; $('pastDlg').close(); render(); window.scrollTo({ top: 0 }); });
+      li.appendChild(b); shown++;
+    }
+    list.appendChild(li);
+  }
+  if (!shown) list.innerHTML = '<li class="past-empty">あてはまる問題はありません</li>';
+  $('pastSum').textContent = `${total}問中 ${okN}問 正解`;
+}
+
 function okDates() {
   return new Set(Object.entries(db.days).filter(([, x]) => x.done === 'ok' && x.onTime).map(([k]) => k.slice(0, 10)));
 }
@@ -400,6 +489,17 @@ $('giveBtn').addEventListener('click', () => {
   if (!confirm('降参して答えを見ますか？')) return;
   const r = rec(slotKey(viewDate, slot)); r.done = 'give'; save(); render();
   $('result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+$('listBtn').addEventListener('click', () => {
+  renderPast(); $('pastDlg').showModal();
+  const cur = $('pastList').querySelector('.current'); if (cur) cur.scrollIntoView({ block: 'center' });
+});
+$('pastClose').addEventListener('click', () => $('pastDlg').close());
+$('pastDlg').addEventListener('click', e => { if (e.target === $('pastDlg')) $('pastDlg').close(); }); // 外側をタップで閉じる
+for (const b of $('pastFilters').querySelectorAll('button')) b.addEventListener('click', () => {
+  pastFilter = b.dataset.f;
+  for (const x of $('pastFilters').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
+  renderPast(); $('pastDlg').scrollTop = 0;
 });
 $('prevBtn').addEventListener('click', () => { viewDate = addDays(viewDate, -1); render(); });
 $('nextBtn').addEventListener('click', () => { viewDate = addDays(viewDate, 1); render(); });
