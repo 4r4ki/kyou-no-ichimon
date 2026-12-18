@@ -62,11 +62,14 @@ function seededOrder(list, seed) {
 const ALL_PROBLEMS = [...PROBLEMS, ...GENERATED];
 const BY_ID = new Map(ALL_PROBLEMS.map(p => [p.id, p]));
 const isGeneral = p => !p.date && !p.month;
+
+// ---- 2026年12月18日までのスケジュール（そのころの問題だけで決める。過去の日の問題が変わらないように） ----
+const V2_HAND = 255, V2_GEN = 1044; // そのときの手作り・自動生成の問題数（どちらも新しい問題は後ろに足す）
 const POOLS = {
-  normalHand: PROBLEMS.filter(p => isGeneral(p) && p.level <= 3),
-  normalGen: GENERATED.filter(p => p.level <= 3),
-  hardHand: PROBLEMS.filter(p => isGeneral(p) && p.level >= 4),
-  hardGen: GENERATED.filter(p => p.level >= 4),
+  normalHand: PROBLEMS.slice(0, V2_HAND).filter(p => isGeneral(p) && p.level <= 3),
+  normalGen: GENERATED.slice(0, V2_GEN).filter(p => p.level <= 3),
+  hardHand: PROBLEMS.slice(0, V2_HAND).filter(p => isGeneral(p) && p.level >= 4),
+  hardGen: GENERATED.slice(0, V2_GEN).filter(p => p.level >= 4),
 };
 const orderCache = new Map();
 function fromPool(name, idx, seed) {
@@ -75,21 +78,104 @@ function fromPool(name, idx, seed) {
   if (!orderCache.has(key)) orderCache.set(key, seededOrder(pool, seed + cycle * 7919));
   return orderCache.get(key)[((idx % n) + n) % n];
 }
+function normalV2(d) {
+  if (d.getDay() === 0) { const p = make10Problem(d); if (p) return p; }
+  const n = dayNum(d);
+  return n % 2 === 0 ? fromPool('normalHand', Math.floor(n / 2), 20261016) : fromPool('normalGen', Math.floor(n / 2), 1016);
+}
+function hardV2(d) {
+  const n = dayNum(d);
+  return n % 2 !== 0 ? fromPool('hardHand', Math.floor(n / 2), 5552026) : fromPool('hardGen', Math.floor(n / 2), 2026);
+}
 
-function normalFor(d) {
+// ---- 2026年12月19日からのスケジュール：似た問題が続かないようにする ----
+//   ・同じ「種類」（家族）の問題は、ふつう・難問を合わせて SPREAD 日のあいだ出さない
+//   ・出せる種類の中から、残りの多い種類ほど選ばれやすい確率で選ぶ（決まった周期にならず、いろいろな種類が出る）
+//   ・それまでに出た問題は後回しにして、まだ出ていない問題から出す
+//   ・日曜日の日付パズル（10を作れ）は2週に1回（毎週だと同じ問題に感じるので）
+const V3_START = [2026, 12, 19];
+const SPREAD = 12;
+const FAMILY = { make10: 'make', make24: 'make', ops: 'make', pow10: 'pow', pow100: 'pow', divsum: 'div', divcnt: 'div', clock: 'clock', clockev: 'clock', week: 'week', weekx: 'week', squares: 'grid', rects: 'grid', pages: 'digits', digitcnt: 'digits', holesadd: 'holes', holesmul: 'holes', crypt: 'holes', sudoku4: 'sudoku', sudoku6: 'sudoku' };
+// 手作りの問題：シリーズものは1つの家族。ほかは1問ずつ別の家族
+const familyOf = p => p.kind ? (FAMILY[p.kind] || p.kind) : p.series || (/^wado-/.test(p.id) ? 'wado' : /^make10-/.test(p.id) ? 'make' : 'h:' + p.id);
+const V3_POOLS = {
+  normalHand: PROBLEMS.filter(p => isGeneral(p) && p.level <= 3),
+  normalGen: GENERATED.filter(p => p.level <= 3),
+  hardHand: PROBLEMS.filter(p => isGeneral(p) && p.level >= 4),
+  hardGen: GENERATED.filter(p => p.level >= 4),
+};
+const v3Start = () => new Date(V3_START[0], V3_START[1] - 1, V3_START[2]);
+const v3Days = []; // v3Days[i] = { normal, hard } （V3_START から i 日目）
+let v3State = null;
+function specialFor(d) {
   const mmdd = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const special = PROBLEMS.find(p => p.date === mmdd);
   if (special) return special;
   const pool = PROBLEMS.filter(p => p.month === d.getMonth() + 1);
   const slot = [15, 5, 25].indexOf(d.getDate()); // 季節の問題が1つなら15日、2つなら5日にも、3つなら25日にも
   if (slot >= 0 && slot < pool.length) return pool[slot];
-  if (d.getDay() === 0) { const p = make10Problem(d); if (p) return p; }
-  const n = dayNum(d);
-  return n % 2 === 0 ? fromPool('normalHand', Math.floor(n / 2), 20261016) : fromPool('normalGen', Math.floor(n / 2), 1016);
+  return null;
+}
+function v3Init() {
+  const used = {}, order = {};
+  for (const [name, pool] of Object.entries(V3_POOLS)) { used[name] = new Set(); order[name] = seededOrder(pool, 31337 + name.length * 101); }
+  // それまでに出た問題は、使ったことにしておく
+  const shown = new Set();
+  for (let d = new Date(LAUNCH[0], LAUNCH[1] - 1, LAUNCH[2]); d < v3Start(); d = addDays(d, 1)) { shown.add(normalFor(d).id); shown.add(hardFor(d).id); }
+  for (const name in V3_POOLS) for (const p of V3_POOLS[name]) if (shown.has(p.id)) used[name].add(p.id);
+  const recent = []; // 最近出た家族（新しいものが後ろ）
+  for (let d = addDays(v3Start(), -SPREAD); d < v3Start(); d = addDays(d, 1)) recent.push([familyOf(normalFor(d)), familyOf(hardFor(d))]);
+  let x = 20261219;
+  const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+  v3State = { rnd, used, order, recent, cycle: { normalHand: 0, normalGen: 0, hardHand: 0, hardGen: 0 } };
+}
+// 日曜日の日付パズル（2週に1回。その日の数字で10が作れる日だけ）
+const sundayMake10 = d => d.getDay() === 0 && Math.floor(dayNum(d) / 7) % 2 === 1 ? make10Problem(d) : null;
+// シリーズものの手作り問題は、あける日数を短めにする（数が多いので、長くあけると後に固まってしまう）
+const familyWindow = f => (f === 'wado' ? 8 : SPREAD);
+function v3Pick(name, ago, otherGenre) {
+  // ago: 家族 → 何日前に出たか（0 は同じ日、またはこの先の日曜日に出る予定）
+  const st = v3State, pool = V3_POOLS[name];
+  if (st.used[name].size >= pool.length) { st.used[name].clear(); st.cycle[name]++; st.order[name] = seededOrder(pool, 31337 + name.length * 101 + st.cycle[name] * 7919); }
+  const left = st.order[name].filter(p => !st.used[name].has(p.id));
+  const count = new Map(); for (const p of left) { const f = familyOf(p); count.set(f, (count.get(f) || 0) + 1); }
+  // 家族の条件を少しずつゆるめながらさがす。出せる家族の中から、残りの数が多い家族ほど選ばれやすく（残りの数の1.3乗に比例）1つ選ぶ。シリーズものが後に固まらないように、少し強めにしてある
+  for (let w = SPREAD; w >= 0; w -= 3) {
+    const first = new Map(); // 家族 → その家族でいちばん先の問題
+    for (const p of left) { const f = familyOf(p); if (!(ago.has(f) && ago.get(f) <= Math.min(w, familyWindow(f))) && !first.has(f)) first.set(f, p); }
+    if (!first.size) continue;
+    const cand = [...first].map(([f, p]) => [p, count.get(f) ** 1.3 * (p.genre !== otherGenre ? 1.5 : 1)]);
+    let r = st.rnd() * cand.reduce((t, c) => t + c[1], 0), best = cand[cand.length - 1][0];
+    for (const [p, wt] of cand) { if ((r -= wt) < 0) { best = p; break; } }
+    st.used[name].add(best.id); return best;
+  }
+  const p = left[0]; st.used[name].add(p.id); return p;
+}
+function v3For(d) {
+  const i = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(V3_START[0], V3_START[1] - 1, V3_START[2])) / 86400000);
+  if (!v3State) v3Init();
+  while (v3Days.length <= i) {
+    const day = addDays(v3Start(), v3Days.length), n = dayNum(day), st = v3State;
+    const ago = new Map();
+    st.recent.forEach((fs, k) => fs.forEach(f => ago.set(f, st.recent.length - k)));
+    for (let k = 1; k <= 6; k++) if (sundayMake10(addDays(day, k))) ago.set('make', 0);
+    const normal = specialFor(day) || sundayMake10(day) || v3Pick(n % 2 === 0 ? 'normalHand' : 'normalGen', ago, null);
+    ago.set(familyOf(normal), 0);
+    const hard = v3Pick(n % 2 !== 0 ? 'hardHand' : 'hardGen', ago, normal.genre);
+    v3Days.push({ normal, hard });
+    st.recent.push([familyOf(normal), familyOf(hard)]);
+    if (st.recent.length > SPREAD) st.recent.shift();
+  }
+  return v3Days[i];
+}
+
+function normalFor(d) {
+  if (d >= v3Start()) return v3For(d).normal;
+  return specialFor(d) || normalV2(d);
 }
 function hardFor(d) {
-  const n = dayNum(d);
-  return n % 2 !== 0 ? fromPool('hardHand', Math.floor(n / 2), 5552026) : fromPool('hardGen', Math.floor(n / 2), 2026);
+  if (d >= v3Start()) return v3For(d).hard;
+  return hardV2(d);
 }
 
 // 最初の版（56問・1日1問）のスケジュール。問題を記録していない古い記録のためだけに使う
@@ -119,7 +205,7 @@ function problemById(id, d) {
 // ---------------------------------------------------------------------------
 function norm(s) {
   // 最後の単位は外す。ただし「回」「手」のように単位の字だけの答えは残す
-  return String(s).normalize('NFKC').trim().toLowerCase().replace(/[\s,、]/g, '').replace(/^(.+?)(円|個|回転|回|日目|日|度|歳|通り|本|年|マス|分|秒|か月|月|ページ|種類|ピース|組|匹|人|番|面|色|試合|時間|か所|枚|段|手|km|m2|g|m|%)$/, '$1');
+  return String(s).normalize('NFKC').trim().toLowerCase().replace(/[\s,、]/g, '').replace(/^(.+?)(円|個|回転|回|日目|日|度|歳|通り|本|年|マス|分|秒|か月|月|ページ|種類|ピース|組|匹|人|番|面|色|試合|時間|か所|枚|段|手|倍|歩|km|m2|g|m|%)$/, '$1');
 }
 function toNum(s) {
   const t = norm(s);

@@ -695,6 +695,443 @@ function digitCount(n) {
   });
 }
 
+// ===========================================================================
+// ここから下は「別の視点」の問題（計算だけでなく、見る・試す・読みとる・推理する）
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// 19. マッチ棒パズル（1本だけ動かして式を正しくする）
+// ---------------------------------------------------------------------------
+//   7セグメント：a上 b右上 c右下 d下 e左下 f左上 g中
+const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+const SEG2D = Object.fromEntries(Object.entries(SEG).map(([d, s]) => [[...s].sort().join(''), Number(d)]));
+function matchSVG(syms) {
+  // syms: [{t:'d', s:'abc'} | {t:'op', s:'hv' or 'h'} | {t:'eq'}]
+  const W = 46, H = 76, L = 30, gap = 14;
+  let x = 10, body = '';
+  const stick = (x1, y1, x2, y2) => {
+    body += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#d9a25b" stroke-width="6" stroke-linecap="round"/>`;
+    body += `<circle cx="${x2}" cy="${y2}" r="4.2" fill="#d2453b"/>`;
+  };
+  for (const s of syms) {
+    if (s.t === 'd') {
+      const P = { a: [x + 6, 8, x + 6 + L, 8], g: [x + 6, 8 + L, x + 6 + L, 8 + L], d: [x + 6, 8 + 2 * L, x + 6 + L, 8 + 2 * L],
+        f: [x + 3, 11, x + 3, 5 + L], b: [x + 9 + L, 11, x + 9 + L, 5 + L], e: [x + 3, 11 + L, x + 3, 5 + 2 * L], c: [x + 9 + L, 11 + L, x + 9 + L, 5 + 2 * L] };
+      for (const k of s.s) stick(...P[k]);
+      x += W + gap;
+    } else if (s.t === 'op') {
+      const cx = x + 18, cy = 8 + L;
+      stick(cx - 15, cy, cx + 15, cy);
+      if (s.s.includes('v')) stick(cx, cy - 15, cx, cy + 15);
+      x += 36 + gap;
+    } else {
+      const cx = x + 18, cy = 8 + L;
+      stick(cx - 15, cy - 7, cx + 15, cy - 7); stick(cx - 15, cy + 7, cx + 15, cy + 7);
+      x += 36 + gap;
+    }
+  }
+  const w = x - gap + 10;
+  return `<svg viewBox="0 0 ${w} ${H + 8}" width="${Math.min(w, 320)}" role="img" aria-label="マッチ棒の式">${body}</svg>`;
+}
+function matchsticks(n) {
+  // 式 a op b = c（a, b は1けた、c は1〜2けた）を、記号の並び（棒の集合）で表す
+  const enc = (a, op, b, c) => [{ t: 'd', s: SEG[a] }, { t: 'op', s: op === '+' ? 'hv' : 'h' }, { t: 'd', s: SEG[b] }, { t: 'eq' }, ...String(c).split('').map(d => ({ t: 'd', s: SEG[d] }))];
+  const read = syms => {
+    // 記号列 → 正しい式なら文字列、だめなら null
+    const ds = [];
+    for (const s of syms) {
+      if (s.t === 'd') { const k = [...s.s].sort().join(''); if (!(k in SEG2D)) return null; ds.push(SEG2D[k]); }
+    }
+    const op = syms[1].s === 'hv' ? '+' : syms[1].s === 'h' ? '−' : null;
+    if (!op) return null;
+    const [a, b, ...cs] = ds;
+    if (cs.length === 2 && cs[0] === 0) return null;
+    const c = Number(cs.join(''));
+    if ((op === '+' ? a + b : a - b) !== c) return null;
+    return `${a}${op}${b}=${c}`;
+  };
+  const cands = [];
+  for (let a = 0; a <= 9; a++) for (let b = 0; b <= 9; b++) for (const op of ['+', '−']) for (let c = 0; c <= 19; c++) {
+    if ((op === '+' ? a + b : a - b) === c) continue;
+    const syms = enc(a, op, b, c);
+    const sols = new Map();
+    // 動かす棒：数字の棒か、＋のたて棒（−にするだけ）
+    syms.forEach((s, i) => {
+      const from = s.t === 'd' ? [...s.s] : s.t === 'op' && s.s === 'hv' ? ['v'] : [];
+      for (const f of from) {
+        syms.forEach((t, j) => {
+          const to = t.t === 'd' ? [...'abcdefg'].filter(k => !(i === j ? s.s.replace(f, '') : t.s).includes(k) && k !== f) : t.t === 'op' && (i === j ? 'h' : t.s) === 'h' ? ['v'] : [];
+          for (const g of to) {
+            if (i === j && f === g) continue;
+            const ns = syms.map(x => ({ ...x }));
+            ns[i].s = ns[i].s.replace(f, '');
+            ns[j].s = ns[j].s + g;
+            const r = read(ns);
+            if (r) sols.set(r, { i, j });
+          }
+        });
+      }
+    });
+    if (sols.size === 1) { const [[eq, mv]] = [...sols]; cands.push({ a, op, b, c, eq, same: mv.i === mv.j, opMove: syms[mv.i].t === 'op' || syms[mv.j].t === 'op' }); }
+  }
+  let made = 0;
+  for (const c of shuffle(cands)) {
+    if (made >= n) break;
+    const shown = `${c.a}${c.op}${c.b}=${c.c}`;
+    const variants = [c.eq, c.eq.replace('−', '-'), c.eq.replace('−', 'ー')];
+    if (add('match', shown, {
+      genre: 'shape', level: c.same ? 4 : 3, title: `マッチ棒の式 ${shown}`,
+      q: `${matchSVG(enc(c.a, c.op, c.b, c.c))}<p>マッチ棒でできたこの式は、まちがっています。</p><p>マッチ棒を <b>1本だけ</b> 動かして、正しい式にしてください。（＝は動かせません。数字の数は変わりません）</p><p>正しくなった式を入力してください。</p>`,
+      type: 'input', answer: [...new Set(variants)], help: '例：3+5=8（− は - でも入力できます）',
+      hints: [c.opMove ? '数字だけでなく、記号の棒も動かせる。' : c.same ? '1つの数字の中で、棒の場所を変えるだけでよい。' : '1本取ると別の数字になる数字と、1本足すと別の数字になる数字をさがそう。（例：8 → 9 → 8 …）', `正しい式は「${c.eq.split('=')[0].replace(/[0-9]/g, '□')}＝${c.eq.split('=')[1].replace(/[0-9]/g, '□')}」の形。`],
+      explain: `<p>答え：<b>${c.eq.replace('=', ' = ')}</b></p>${matchSVG(enc(...(() => { const m = c.eq.match(/^(\d)([+−])(\d)=(\d+)$/); return [Number(m[1]), m[2], Number(m[3]), Number(m[4])]; })()))}<p>1本で正しくなる動かし方は、これ1通りだけです。</p>`,
+    })) made++;
+  }
+  return made;
+}
+
+// ---------------------------------------------------------------------------
+// 20. てんびん（重さのつりあいから推理する）
+// ---------------------------------------------------------------------------
+const SHAPES = [{ s: '●', c: '#e0614a', n: '赤い丸' }, { s: '▲', c: '#3f8ad8', n: '青い三角' }, { s: '■', c: '#3aa676', n: '緑の四角' }, { s: '★', c: '#e0a72a', n: '黄色い星' }];
+function scaleSVG(L, Rr) {
+  // L, Rr: 形の番号の配列。つりあったてんびん
+  const item = (k, x, y) => `<text x="${x}" y="${y}" font-size="22" text-anchor="middle" fill="${SHAPES[k].c}">${SHAPES[k].s}</text>`;
+  const pile = (arr, cx) => arr.map((k, i) => { const per = 4, row = Math.floor(i / per), col = i % per, cnt = Math.min(per, arr.length - row * per); return item(k, cx + (col - (cnt - 1) / 2) * 23, 56 - row * 22); }).join('');
+  return `<svg viewBox="0 0 260 106" width="260" role="img" aria-label="つりあったてんびん"><g stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round"><line x1="15" y1="62" x2="115" y2="62" stroke-width="4"/><line x1="145" y1="62" x2="245" y2="62" stroke-width="4"/><line x1="65" y1="62" x2="65" y2="74"/><line x1="195" y1="62" x2="195" y2="74"/><line x1="65" y1="74" x2="195" y2="74"/><line x1="130" y1="74" x2="130" y2="100"/><line x1="100" y1="100" x2="160" y2="100"/></g><path d="M124 74 L130 66 L136 74 Z" fill="currentColor"/>${pile(L, 65)}${pile(Rr, 195)}</svg>`;
+}
+function solveWeights(eqs, k) {
+  // eqs: 係数の配列（長さk、Σ係数×重さ=0）。形0の重さを1として、ほかがただ1つに決まるなら返す
+  const M = eqs.map(e => [...e.map(v => fr(v)), fr(0)]);
+  M.push([fr(1), ...Array(k - 1).fill(fr(0)), fr(1)]);
+  const sub = (x, y) => fr(x.n * y.d - y.n * x.d, x.d * y.d), mul = (x, y) => fr(x.n * y.n, x.d * y.d), div = (x, y) => fr(x.n * y.d, x.d * y.n);
+  let r = 0;
+  for (let c = 0; c < k; c++) {
+    const p = M.findIndex((row, i) => i >= r && row[c].n !== 0);
+    if (p < 0) return null;
+    [M[r], M[p]] = [M[p], M[r]];
+    for (let i = 0; i < M.length; i++) if (i !== r && M[i][c].n !== 0) { const f = div(M[i][c], M[r][c]); M[i] = M[i].map((v, j) => sub(v, mul(f, M[r][j]))); }
+    r++;
+  }
+  if (M.slice(k).some(row => row[k].n !== 0)) return null;
+  return M.slice(0, k).map((row, i) => div(row[k], row[i]));
+}
+function balance(n) {
+  return loop(n, 20000, () => {
+    const k = R() < 0.6 ? 3 : 4;
+    const w = [1, ...Array.from({ length: k - 1 }, () => ri(2, 7))];
+    if (new Set(w).size !== k) return false;
+    const eqs = [], pics = [];
+    for (let t = 0; t < 200 && eqs.length < k - 1; t++) {
+      const side = () => { const m = ri(1, 4); return Array.from({ length: m }, () => ri(0, k - 1)).sort(); };
+      const L = side(), Rr = side();
+      if (L.some(x => Rr.includes(x))) continue;
+      if (L.reduce((s, x) => s + w[x], 0) !== Rr.reduce((s, x) => s + w[x], 0)) continue;
+      if (L.length + Rr.length < 3 || new Set([...L, ...Rr]).size < 2) continue;
+      const co = Array(k).fill(0); L.forEach(x => co[x]++); Rr.forEach(x => co[x]--);
+      eqs.push(co); pics.push([L, Rr]);
+    }
+    if (eqs.length !== k - 1) return false;
+    const sol = solveWeights(eqs, k);
+    if (!sol || sol.some((f, i) => f.d !== 1 || f.n !== w[i])) return false;
+    const ask = ri(1, k - 1);
+    // 1つのてんびんだけで答えがわかってしまうものは除く
+    if (eqs.some(co => co.every((v, i) => v === 0 || i === 0 || i === ask))) return false;
+    const key = pics.map(([L, Rr]) => L.join('') + '-' + Rr.join('')).join('_') + '-' + ask;
+    return add('balance', key, {
+      genre: 'logic', level: k === 4 ? 4 : 3, title: `てんびんの${SHAPES[ask].s}`,
+      q: `${pics.map(([L, Rr]) => scaleSVG(L, Rr)).join('')}<p>上の${k - 1}つのてんびんは、どれもつりあっています。同じ形は同じ重さです。</p><p><b style="color:${SHAPES[ask].c}">${SHAPES[ask].s}</b> 1個は、<b style="color:${SHAPES[0].c}">${SHAPES[0].s}</b> 何個分の重さ？</p>`,
+      type: 'input', answer: [String(w[ask])], unit: '個',
+      hints: ['両方の皿から同じものを取りのぞいても、てんびんはつりあったまま。', `${SHAPES[0].s} を「1」として、ほかの形の重さを1つずつ決めていこう。${k === 4 ? `${SHAPES[ask === 1 ? 2 : 1].s} は ${SHAPES[0].s} ${w[ask === 1 ? 2 : 1]}個分。` : ''}`],
+      explain: `<p>${SHAPES[0].s} を1とすると、${w.slice(1).map((v, i) => `${SHAPES[i + 1].s} = ${v}`).join('、')}。</p><p>${pics.map(([L, Rr]) => `${L.map(x => w[x]).join('+')} = ${Rr.map(x => w[x]).join('+')}`).join('、')} と、どのてんびんもつりあいます。</p><p>答え：${SHAPES[ask].s} は ${SHAPES[0].s} <b>${w[ask]}個分</b>。</p>`,
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 21. ヒット＆ブロー（数当ての推理）
+// ---------------------------------------------------------------------------
+function hb(code, g) { let h = 0, b = 0; for (let i = 0; i < g.length; i++) { if (code[i] === g[i]) h++; else if (code.includes(g[i])) b++; } return [h, b]; }
+function allCodes(len) { const o = []; (function rec(s) { if (s.length === len) { o.push(s); return; } for (let d = 0; d <= 9; d++) if (!s.includes(String(d))) rec(s + d); })(''); return o; }
+const CODES = { 3: allCodes(3), 4: allCodes(4) };
+function hitBlow(n) {
+  return loop(n, 3000, () => {
+    const len = R() < 0.65 ? 3 : 4, all = CODES[len];
+    const secret = pick(all);
+    let rest = all, guesses = [];
+    for (let t = 0; t < 40 && rest.length > 1 && guesses.length < 7; t++) {
+      const g = pick(all);
+      if (g === secret || guesses.some(x => x.g === g)) continue;
+      const [h, b] = hb(secret, g);
+      const next = rest.filter(c => { const [x, y] = hb(c, g); return x === h && y === b; });
+      if (next.length === rest.length) continue; // 何もわからないヒントは使わない
+      guesses.push({ g, h, b }); rest = next;
+    }
+    if (rest.length !== 1 || guesses.length < 4 || guesses.length > (len === 3 ? 5 : 6)) return false;
+    if (guesses.some(x => x.h + x.b === 0) && guesses.filter(x => x.h + x.b === 0).length > 1) return false;
+    const tbl = `<table class="hb"><tr><th></th><th>予想</th><th>ヒット</th><th>ブロー</th></tr>${guesses.map((x, i) => `<tr><td>${i + 1}</td><td class="mono">${x.g}</td><td>${x.h}</td><td>${x.b}</td></tr>`).join('')}</table>`;
+    return add('hitblow', secret + '-' + guesses.map(x => x.g).join(''), {
+      genre: 'logic', level: len === 3 ? 4 : 5, title: `ヒット＆ブロー（${len}けた）`,
+      q: `<p>ある <b>${len}けたの番号</b> を当てます。番号には0〜9のちがう数字が使われています（0から始まることもあります）。</p><p>予想を言うと、<b>ヒット</b>＝数字も場所も合っている個数、<b>ブロー</b>＝数字は入っているが場所がちがう個数、を教えてもらえます。</p>${tbl}<p>番号はいくつ？</p>`,
+      type: 'input', answer: [secret], exact: true, help: `${len}けたで入力（例：${'0123'.slice(0, len)}）`,
+      hints: [`ヒットとブローを足すと、その予想にふくまれる「正しい数字」の個数がわかる。${guesses.some(x => x.h + x.b === 0) ? '0＋0 の予想の数字は、どれも使われていない。' : ''}`, `番号の最初の数字は ${secret[0]}。`],
+      explain: `<p>答え：<b>${secret}</b></p><p>確かめ：${guesses.map(x => `${x.g} → ${x.h}ヒット${x.b}ブロー`).join('、')}。</p><p>${len}けたの番号の候補は全部で ${all.length}通りありますが、この${guesses.length}つのヒントすべてに合うのは ${secret} だけです。</p>`,
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 22. ミニ数独（4×4・6×6）
+// ---------------------------------------------------------------------------
+function sudokuSolve(g, N, bh, bw, limit = 2) {
+  const sols = [], a = g.slice();
+  (function rec() {
+    if (sols.length >= limit) return;
+    const i = a.indexOf(0);
+    if (i < 0) { sols.push(a.slice()); return; }
+    const r = Math.floor(i / N), c = i % N, br = r - r % bh, bc = c - c % bw;
+    for (let v = 1; v <= N; v++) {
+      let ok = true;
+      for (let k = 0; k < N && ok; k++) if (a[r * N + k] === v || a[k * N + c] === v) ok = false;
+      for (let y = br; y < br + bh && ok; y++) for (let x = bc; x < bc + bw && ok; x++) if (a[y * N + x] === v) ok = false;
+      if (!ok) continue;
+      a[i] = v; rec(); a[i] = 0;
+    }
+  })();
+  return sols;
+}
+function sudokuSVG(g, N, bh, bw, markRow) {
+  const S = N === 4 ? 44 : 38, P = 4, W = N * S + P * 2;
+  let s = `<svg viewBox="0 0 ${W} ${W}" width="${Math.min(W, 260)}" role="img" aria-label="${N}×${N}の数独">`;
+  s += `<rect x="${P}" y="${P + markRow * S}" width="${N * S}" height="${S}" fill="var(--accent)" opacity=".15"/>`;
+  for (let i = 0; i <= N; i++) {
+    s += `<line x1="${P}" y1="${P + i * S}" x2="${P + N * S}" y2="${P + i * S}" stroke="currentColor" stroke-width="${i % bh === 0 ? 3 : 1}"/>`;
+    s += `<line x1="${P + i * S}" y1="${P}" x2="${P + i * S}" y2="${P + N * S}" stroke="currentColor" stroke-width="${i % bw === 0 ? 3 : 1}"/>`;
+  }
+  g.forEach((v, i) => { if (v) s += `<text x="${P + (i % N) * S + S / 2}" y="${P + Math.floor(i / N) * S + S / 2 + 8}" font-size="${S * 0.5}" text-anchor="middle" fill="currentColor" font-weight="700">${v}</text>`; });
+  return s + '</svg>';
+}
+function sudoku(n) {
+  return loop(n, 400, () => {
+    const big = R() < 0.55, N = big ? 6 : 4, bh = 2, bw = big ? 3 : 2;
+    // 基本の解を、数字の入れかえ・行や列の入れかえでかきまぜる
+    let base = [];
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) base.push(((r % bh) * bw + Math.floor(r / bh) + c) % N + 1);
+    const perm = shuffle([...Array(N)].map((_, i) => i + 1));
+    base = base.map(v => perm[v - 1]);
+    const bands = shuffle([...Array(N / bh).keys()]), rows = bands.flatMap(b => shuffle([...Array(bh).keys()]).map(x => b * bh + x));
+    const stacks = shuffle([...Array(N / bw).keys()]), cols = stacks.flatMap(b => shuffle([...Array(bw).keys()]).map(x => b * bw + x));
+    const sol = []; for (const r of rows) for (const c of cols) sol.push(base[r * N + c]);
+    if (sudokuSolve(sol.map((v, i) => (i < N ? 0 : v)), N, bh, bw).length !== 1) return false;
+    const g = sol.slice();
+    for (const i of shuffle([...g.keys()])) { const v = g[i]; g[i] = 0; if (sudokuSolve(g, N, bh, bw).length !== 1) g[i] = v; }
+    const markRow = ri(0, N - 1);
+    const rowAns = sol.slice(markRow * N, markRow * N + N).join('');
+    if (g.slice(markRow * N, markRow * N + N).filter(v => !v).length < 2) return false;
+    return add('sudoku' + N, g.join(''), {
+      genre: 'logic', level: big ? 5 : 3, title: `${N}×${N}のミニ数独`,
+      q: `${sudokuSVG(g, N, bh, bw, markRow)}<p>あいているマスに 1〜${N} の数字を入れます。</p><p>どの <b>たての列</b>、どの <b>よこの行</b>、太い線でかこまれた <b>${bh}×${bw}のブロック</b> にも、1〜${N} が1つずつ入ります。</p><p>色のついた <b>上から${markRow + 1}行目</b> の数字を、左から順に入力してください。</p>`,
+      type: 'input', answer: [rowAns], exact: true, help: `${N}けたで入力（例：${'123456'.slice(0, N)}）`,
+      hints: ['あと1つだけ数字が足りない列・行・ブロックをさがすと、すぐに決まるマスがある。', `色のついた行の左はしは ${rowAns[0]}。`],
+      explain: `<p>答え：<b>${rowAns}</b></p>${sudokuSVG(sol, N, bh, bw, markRow)}<p>この数独の答えは1通りだけです。</p>`,
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 23. グラフを読む（見た目にだまされない）
+// ---------------------------------------------------------------------------
+function barSVG(labels, vals, lo, hi, step, unit) {
+  const W = 300, H = 196, L = 40, B = 166, T = 26, bw = (W - L - 10) / labels.length;
+  const Y = v => B - (v - lo) / (hi - lo) * (B - T);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="300" role="img" aria-label="ぼうグラフ">`;
+  for (let v = lo; v <= hi; v += step) s += `<line x1="${L}" y1="${Y(v)}" x2="${W - 6}" y2="${Y(v)}" stroke="currentColor" stroke-opacity=".25"/><text x="${L - 5}" y="${Y(v) + 4}" font-size="11" text-anchor="end" fill="currentColor">${v}</text>`;
+  vals.forEach((v, i) => { s += `<rect x="${L + i * bw + bw * 0.18}" y="${Y(v)}" width="${bw * 0.64}" height="${B - Y(v)}" fill="var(--accent)"/><text x="${L + i * bw + bw / 2}" y="${B + 16}" font-size="12" text-anchor="middle" fill="currentColor">${labels[i]}</text>`; });
+  s += `<line x1="${L}" y1="${T - 8}" x2="${L}" y2="${B}" stroke="currentColor"/><line x1="${L}" y1="${B}" x2="${W - 6}" y2="${B}" stroke="currentColor"/><text x="${L + 4}" y="${T - 14}" font-size="11" text-anchor="start" fill="currentColor">（${unit}）</text>`;
+  return s + '</svg>';
+}
+function graphs(n) {
+  const THEMES = [
+    { t: '図書室で借りられた本の数', labels: ['月', '火', '水', '木', '金'], unit: '冊', lab: '曜日' },
+    { t: 'お店で売れたおにぎりの数', labels: ['月', '火', '水', '木', '金', '土'], unit: '個', lab: '曜日' },
+    { t: 'クラスごとの空きかん回収数', labels: ['1組', '2組', '3組', '4組', '5組'], unit: '個', lab: 'クラス' },
+    { t: '公園に来た人の数', labels: ['4月', '5月', '6月', '7月', '8月', '9月'], unit: '人', lab: '月' },
+    { t: '水族館の入場者数', labels: ['1月', '2月', '3月', '4月', '5月'], unit: '百人', lab: '月' },
+  ];
+  return loop(n, 4000, () => {
+    const th = pick(THEMES), m = th.labels.length, mode = pick(['ratio', 'ratio', 'diff', 'avg']);
+    if (mode === 'ratio') {
+      // 目もりが0から始まらないグラフ。見た目では何倍にも見えるが…
+      const lo = pick([50, 60, 80, 100, 150, 200]), step = lo >= 100 ? 10 : 5;
+      const vals = Array.from({ length: m }, () => lo + step * ri(1, 8));
+      const i = vals.indexOf(Math.min(...vals)), j = vals.indexOf(Math.max(...vals));
+      if (i === j || vals.filter(v => v === vals[i]).length > 1 || vals.filter(v => v === vals[j]).length > 1) return false;
+      const look = (vals[j] - lo) / (vals[i] - lo);
+      if (look < 3 || !Number.isInteger(look)) return false;
+      const f = fr(vals[j], vals[i]);
+      const dec = vals[j] / vals[i];
+      const ans = [frStr(f)]; if (Math.round(dec * 100) === dec * 100) ans.push(String(dec));
+      return add('graph', `ratio-${th.labels[0]}-${vals.join('.')}-${lo}`, {
+        genre: 'life', level: 3, title: 'グラフの見た目にご用心',
+        q: `<p>${th.t}（${th.lab}ごと）をぼうグラフにしました。</p>${barSVG(th.labels, vals, lo, lo + step * 9, step, th.unit)}<p>いちばん多い <b>${th.labels[j]}</b> は、いちばん少ない <b>${th.labels[i]}</b> の何倍？</p>`,
+        type: 'input', answer: ans, unit: '倍', help: '分数か小数で入力（例：3/2 または 1.5）',
+        hints: ['ぼうの長さをくらべると、ちょうど' + look + '倍に見えるけれど…。', `たてじくの目もりは 0 からではなく ${lo} から始まっている。`],
+        explain: `<p>${th.labels[j]} は ${vals[j]}${th.unit}、${th.labels[i]} は ${vals[i]}${th.unit}。${vals[j]} ÷ ${vals[i]} = <b>${frStr(f)}${f.d > 1 ? `（約${Math.round(dec * 100) / 100}）` : ''}倍</b>。</p><p>ぼうの長さだけ見ると ${look}倍 に見えますが、目もりが ${lo} から始まっているので、実際の差はずっと小さいのです。ニュースや広告のグラフでもよく使われる「見た目のマジック」です。</p>`,
+      });
+    }
+    const step = pick([5, 10]), lo = 0;
+    const vals = Array.from({ length: m }, () => step * ri(1, 9));
+    if (mode === 'diff') {
+      const d = vals.slice(1).map((v, i) => v - vals[i]);
+      const mx = Math.max(...d);
+      if (mx <= 0 || d.filter(x => x === mx).length > 1) return false;
+      const k = d.indexOf(mx) + 1;
+      // 「いちばん多い日」とは別の答えになるものだけ
+      if (vals.indexOf(Math.max(...vals)) === k) return false;
+      return add('graph', `diff-${th.labels[0]}-${vals.join('.')}`, {
+        genre: 'life', level: 2, title: 'いちばん増えたのは？',
+        q: `<p>${th.t}（${th.lab}ごと）をぼうグラフにしました。</p>${barSVG(th.labels, vals, 0, step * 10, step, th.unit)}<p><b>前の${th.lab}からいちばん増えた</b> のは、どの${th.lab}？</p>`,
+        type: 'choice', choices: th.labels, answer: k,
+        hints: ['「いちばん多い」と「いちばん増えた」はちがう。', 'となりどうしのぼうの高さの差をくらべよう。'],
+        explain: `<p>前からの増え方：${d.map((x, i) => `${th.labels[i + 1]} ${x >= 0 ? '+' : '−'}${Math.abs(x)}`).join('、')}。</p><p>いちばん増えたのは <b>${th.labels[k]}</b>（+${mx}${th.unit}）。いちばん多い ${th.labels[vals.indexOf(Math.max(...vals))]} とはちがいます。</p>`,
+      });
+    }
+    const sum = vals.reduce((a, b) => a + b, 0);
+    if (sum % m) return false;
+    const avg = sum / m;
+    if (vals.includes(avg)) return false;
+    const above = vals.filter(v => v > avg).length;
+    return add('graph', `avg-${th.labels[0]}-${vals.join('.')}`, {
+      genre: 'life', level: 3, title: '平均より多いのは？',
+      q: `<p>${th.t}（${th.lab}ごと）をぼうグラフにしました。</p>${barSVG(th.labels, vals, 0, step * 10, step, th.unit)}<p>${m}つの${th.lab}の <b>平均</b> より多い${th.lab}は、いくつある？</p>`,
+      type: 'input', answer: [String(above)], unit: '個', help: '数で入力（例：2）',
+      hints: ['まず平均を出そう。平均 = 合計 ÷ 個数。', `合計は ${sum}${th.unit}。`],
+      explain: `<p>合計 ${vals.join(' + ')} = ${sum}、平均は ${sum} ÷ ${m} = ${avg}${th.unit}。</p><p>${avg} より多いのは ${th.labels.filter((_, i) => vals[i] > avg).join('・')} の <b>${above}つ</b>。</p><p>「平均より多いのは半分くらい」とは限りません。</p>`,
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 24. サイコロを転がす（頭の中で立体を動かす）
+// ---------------------------------------------------------------------------
+function rollDie(st, dir) {
+  // st: {t:上, n:奥, e:右}
+  const { t, n, e } = st;
+  if (dir === 'E') return { t: 7 - e, n, e: t };
+  if (dir === 'W') return { t: e, n, e: 7 - t };
+  if (dir === 'N') return { t: 7 - n, n: t, e };
+  return { t: n, n: 7 - t, e };
+}
+function diceRoll(n) {
+  const D = { E: [1, 0], W: [-1, 0], N: [0, 1], S: [0, -1] };
+  return loop(n, 4000, () => {
+    const steps = ri(4, 8), sumMode = R() < 0.4;
+    let x = 0, y = 0; const path = [[0, 0]], dirs = [];
+    for (let i = 0; i < steps; i++) {
+      const opts = Object.keys(D).filter(d => { const nx = x + D[d][0], ny = y + D[d][1]; return nx >= 0 && ny >= 0 && nx <= 4 && ny <= 3 && !path.some(([a, b]) => a === nx && b === ny); });
+      if (!opts.length) return false;
+      const d = pick(opts); dirs.push(d); x += D[d][0]; y += D[d][1]; path.push([x, y]);
+    }
+    let st = { t: 1, n: 5, e: 3 }; const tops = [];
+    for (const d of dirs) { st = rollDie(st, d); tops.push(st.t); }
+    const ans = sumMode ? tops.reduce((a, b) => a + b, 0) : st.t;
+    const S = 46, P = 8, W = 5 * S + P * 2, H = 4 * S + P * 2, X = c => P + c * S + S / 2, Y = r => P + (3 - r) * S + S / 2;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" role="img" aria-label="サイコロの転がる道">`;
+    for (let i = 0; i <= 5; i++) svg += `<line x1="${P + i * S}" y1="${P}" x2="${P + i * S}" y2="${P + 4 * S}" stroke="currentColor" stroke-opacity=".3"/>`;
+    for (let i = 0; i <= 4; i++) svg += `<line x1="${P}" y1="${P + i * S}" x2="${P + 5 * S}" y2="${P + i * S}" stroke="currentColor" stroke-opacity=".3"/>`;
+    svg += `<polyline points="${path.map(([a, b]) => `${X(a)},${Y(b)}`).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+    svg += `<rect x="${X(0) - 15}" y="${Y(0) - 15}" width="30" height="30" rx="6" fill="var(--card, #fff)" stroke="currentColor" stroke-width="2"/><circle cx="${X(0)}" cy="${Y(0)}" r="5" fill="#d2453b"/>`;
+    const [gx, gy] = path[path.length - 1];
+    svg += `<circle cx="${X(gx)}" cy="${Y(gy)}" r="9" fill="var(--accent)"/><text x="${X(gx)}" y="${Y(gy) + 4}" font-size="11" text-anchor="middle" fill="#fff" font-weight="700">G</text></svg>`;
+    const dirName = { E: '右', W: '左', N: '上', S: '下' };
+    return add('roll', dirs.join('') + (sumMode ? '-sum' : ''), {
+      genre: 'shape', level: sumMode ? 4 : 3, title: sumMode ? '転がるサイコロの目の合計' : '転がるサイコロ',
+      q: `${svg}<p>マス目の上にサイコロを置きます。はじめは <b>上が1、図の下側（手前）が2、右側が3</b> の向きです。サイコロの向かい合う面の目を足すと、いつも7です。</p><p>サイコロを線にそって1マスずつ、すべらせずに <b>倒して</b> 転がし、G まで進めます（${dirs.map(d => dirName[d]).join('→')}）。</p><p>${sumMode ? `転がすたびに上を向いた目を記録します。記録した <b>${steps}個の目の合計</b> は？` : 'G に着いたとき、<b>上を向いている目</b> は？'}</p>`,
+      type: 'input', answer: [String(ans)], help: '数で入力',
+      hints: ['右へ倒すと、左側の面が上に来る。上へ（奥へ）倒すと、手前の面が上に来る。', `1回目に転がしたあと、上の目は ${tops[0]}。`],
+      explain: `<p>転がすたびの上の目：${tops.join(' → ')}</p><p>${sumMode ? `合計 ${tops.join(' + ')} = <b>${ans}</b>` : `答え：<b>${ans}</b>`}</p><p>「上・手前・右」の3つの目を記録しながら進めるのがコツ（下・奥・左はそれぞれ 7 から引けばわかる）。</p>`,
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 25. 50音ずらし暗号（ことばの規則を見ぬく）
+// ---------------------------------------------------------------------------
+const KANA = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん';
+const WORDS = {
+  'くだもの': ['すいか', 'みかん', 'もも', 'かき', 'なし', 'めろん', 'れもん', 'すもも', 'きうい', 'ゆず'],
+  'どうぶつ': ['たぬき', 'きつね', 'ねこ', 'さる', 'くま', 'しか', 'きりん', 'らいおん', 'いるか', 'こあら', 'とら', 'かめ', 'あしか', 'りす', 'ひつじ'],
+  '花や植物': ['さくら', 'ひまわり', 'すみれ', 'ゆり', 'すすき', 'なのはな', 'あやめ', 'つくし', 'わかめ', 'こすもす'],
+  '食べもの': ['すし', 'たいやき', 'おかし', 'さしみ', 'おもち', 'かすてら', 'あんみつ', 'すきやき', 'ちくわ', 'おにぎり'],
+  'からだの部分': ['あたま', 'かお', 'みみ', 'くち', 'うで', 'ひざ', 'おなか', 'せなか', 'まゆ', 'つめ'],
+};
+function cipher(n) {
+  const all = Object.entries(WORDS).flatMap(([c, ws]) => ws.filter(w => [...w].every(ch => KANA.includes(ch))).map(w => [c, w]));
+  return loop(n, 3000, () => {
+    const [cat, w] = pick(all), k = ri(1, 6) * (R() < 0.5 ? 1 : -1), hard = R() < 0.45;
+    const sh = s => [...s].map(ch => KANA[(KANA.indexOf(ch) + k + KANA.length * 2) % KANA.length]).join('');
+    const enc = sh(w);
+    if (hard) {
+      // 3文字以上で、ほかのずらし方では同じ仲間のことばにならないものだけ
+      if (w.length < 3) return false;
+      const back = j => [...enc].map(ch => KANA[(KANA.indexOf(ch) - j + KANA.length * 2) % KANA.length]).join('');
+      for (let j = -45; j <= 45; j++) if (j !== k && j % KANA.length !== 0 && WORDS[cat].includes(back(j)) && back(j) !== w) return false;
+    }
+    let ex = null;
+    if (!hard) { const others = all.filter(([, x]) => x !== w && x.length <= 4); ex = pick(others)[1]; }
+    const dirTxt = k > 0 ? `${k}文字あと` : `${-k}文字まえ`;
+    return add('cipher', `${w}${k}${hard ? 'h' : ''}`, {
+      genre: 'word', level: hard ? 4 : 2, title: hard ? 'ずらし暗号を解読せよ' : '50音ずらし暗号',
+      q: `<p>ある暗号は、ひらがなを <b>50音順</b>（あいうえお かきくけこ … わをん）の決まった数だけずらして作ります（「ん」の次は「あ」にもどります）。</p>${hard ? `<p>ずらす数は書いてありません。でも、もとのことばは <b>${cat}</b> の名前です。</p>` : `<p>たとえばこの暗号では「${ex}」は「${sh(ex)}」になります。</p>`}<p class="big">${enc}</p><p>もとのことばは？（ひらがなで）</p>`,
+      type: 'input', answer: [w], help: 'ひらがなで入力',
+      hints: [hard ? '1文字目だけをいろいろな数ずらしてみて、ことばの始まりになりそうなものをさがそう。' : `「${ex[0]}」が「${sh(ex)[0]}」になっている。50音表で何文字ずれている？`, `ずらし方は「もとの文字の ${dirTxt}」。もとのことばの1文字目は「${w[0]}」。`],
+      explain: `<p>この暗号は、もとの文字を <b>${dirTxt}</b> の文字に変えています。もどすと</p><p class="big">${enc} → <b>${w}</b></p><p>古代ローマのカエサル（シーザー）も使ったといわれる「シーザー暗号」の50音版です。${hard ? 'ずらす数は45通りしかないので、全部試せば必ず解けてしまいます。' : ''}</p>`,
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 26. ロボットの道順（方向を頭の中で追う）
+// ---------------------------------------------------------------------------
+function robot(n) {
+  const NAMES = ['北', '東', '南', '西'], V = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+  return loop(n, 4000, () => {
+    const cmds = []; let dir = 0, x = 0, y = 0;
+    const len = ri(4, 7), hard = len >= 6;
+    for (let i = 0; i < len; i++) {
+      const turn = i === 0 ? pick([null, 'R', 'L']) : pick(['R', 'L', 'R', 'L', 'B']);
+      if (turn === 'R') dir = (dir + 1) % 4; else if (turn === 'L') dir = (dir + 3) % 4; else if (turn === 'B') dir = (dir + 2) % 4;
+      const s = ri(1, 4); x += V[dir][0] * s; y += V[dir][1] * s;
+      cmds.push({ turn, s });
+    }
+    if (x === 0 && y === 0) return false;
+    const dist = Math.abs(x) + Math.abs(y);
+    const ask = pick(['dir', 'dist']);
+    const tTxt = { R: '右を向いて', L: '左を向いて', B: '回れ右をして' };
+    const list = `<ol>${cmds.map(c => `<li>${c.turn ? tTxt[c.turn] + '、' : ''}前に ${c.s}歩</li>`).join('')}</ol>`;
+    const ns = y > 0 ? '北' : y < 0 ? '南' : '', ew = x > 0 ? '東' : x < 0 ? '西' : '';
+    const where = `${ns ? `${ns}へ${Math.abs(y)}歩` : ''}${ns && ew ? '、' : ''}${ew ? `${ew}へ${Math.abs(x)}歩` : ''}`;
+    const base = { genre: 'shape', title: 'ロボットの道順' };
+    const q0 = `<p>マス目の広場で、ロボットが <b>北</b> を向いて立っています。次の命令を順に実行します（1歩で1マス進みます）。</p>${list}`;
+    if (ask === 'dir') {
+      return add('robot', `dir-${cmds.map(c => (c.turn || '') + c.s).join('')}`, {
+        ...base, level: hard ? 3 : 2,
+        q: `${q0}<p>最後にロボットは、どの方角を向いている？</p>`,
+        type: 'choice', choices: NAMES.map(s => s), answer: dir,
+        hints: ['歩いた歩数は関係ない。向きの変化だけを追おう。', '右を向くと 北→東→南→西→北 の順に変わる。'],
+        explain: `<p>向きの変化：北${cmds.filter(c => c.turn).map(c => ` → ${tTxt[c.turn].replace('を向いて', '').replace('をして', '')}`).join('')}</p><p>最後は <b>${NAMES[dir]}</b> を向いています。歩数にまどわされないのがコツ。</p>`,
+      });
+    }
+    return add('robot', `dist-${cmds.map(c => (c.turn || '') + c.s).join('')}`, {
+      ...base, level: hard ? 4 : 3,
+      q: `${q0}<p>最後にいる場所から、マス目にそって <b>スタート地点にもどる</b> には、最短で何歩かかる？</p>`,
+      type: 'input', answer: [String(dist)], unit: '歩',
+      hints: ['各命令で、どの方角に何歩進んだかを書き出そう。', '北と南、東と西はたがいに打ち消し合う。'],
+      explain: `<p>最後の場所は、スタートから ${where}。</p><p>もどるには ${Math.abs(y)} + ${Math.abs(x)} = <b>${dist}歩</b>。</p>`,
+    });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 実行
 // ---------------------------------------------------------------------------
@@ -720,6 +1157,15 @@ report.dice = dice(40);
 report.grid = gridCount(40);
 report.path = paths(55);
 report.digit = digitCount(45);
+// ここから下は「別の視点」の問題（上の問題のIDを変えないよう、必ず最後に足す）
+report.match = matchsticks(40);
+report.balance = balance(45);
+report.hitblow = hitBlow(40);
+report.sudoku = sudoku(40);
+report.graph = graphs(45);
+report.roll = diceRoll(40);
+report.cipher = cipher(45);
+report.robot = robot(45);
 
 const header = '// このファイルは tools/generate.mjs が自動で作ります。手で書きかえないでください。\n';
 writeFileSync(new URL('../generated.js', import.meta.url), header + 'const GENERATED = ' + JSON.stringify(out) + ';\n');

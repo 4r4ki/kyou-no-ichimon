@@ -58,13 +58,25 @@ for (const [day, a, b] of sched) {
   if (prev && (prev[1] === a || prev[2] === b)) errors.push(`${day}: 前日と同じ問題`);
   used.add(a); used.add(b); prev = [day, a, b];
 }
-const pools = g('POOLS');
+// 2026年12月19日からは、同じ種類（家族）の問題が近い日に続かないか
+const fam = g(`(() => {
+  const out = []; const t = v3Start();
+  for (let i = 0; i < 730; i++) { const d = addDays(t, i); out.push([familyOf(normalFor(d)), familyOf(hardFor(d))]); }
+  return out;
+})()`);
+const last = new Map(); let gaps = [];
+fam.forEach((fs, i) => fs.forEach(f => { if (f.startsWith('h:')) return; if (last.has(f)) gaps.push(i - last.get(f)); last.set(f, i); }));
+gaps.sort((a, b) => a - b);
+const close = gaps.filter(x => x < 7).length;
+if (close) errors.push(`同じ種類の問題が7日以内に続く所が ${close}か所`);
+const pools = g('V3_POOLS');
 const sizes = Object.fromEntries(Object.entries(pools).map(([k, v]) => [k, v.length]));
 const general = ALL.filter(p => !p.date && !p.month);
 const unused = general.filter(p => !used.has(p.id)).length;
 
 console.log(`問題数 ${ALL.length}（手作り ${g('PROBLEMS.length')} / 自動生成 ${g('GENERATED.length')}）`);
 console.log('出題プール', JSON.stringify(sizes));
+console.log(`同じ種類の問題の間かく（12月19日から2年分）：最短 ${gaps[0]}日、ふつう ${gaps[Math.floor(gaps.length / 2)]}日`);
 console.log(`2年間で一度も出ない問題 ${unused}問（プールが2年より長いものは正常）`);
 if (errors.length) { console.log(`\nエラー ${errors.length}件`); errors.slice(0, 50).forEach(e => console.log(' - ' + e)); process.exit(1); }
 console.log('エラーなし');
