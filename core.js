@@ -1,4 +1,6 @@
 'use strict';
+// アプリのバージョン。上げるときは CHANGELOG.md と index.html の ?v= も合わせて変える
+const APP_VERSION = '3.0.0';
 // 画面に関係しないしくみ：日付、出題スケジュール、答え合わせ。
 // index.html と tools/check.mjs の両方から読みこむ（problems.js・generated.js の後に読むこと）。
 

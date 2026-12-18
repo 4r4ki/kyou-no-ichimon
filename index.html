@@ -232,7 +232,7 @@ dialog.past::backdrop { background: rgba(0,0,0,.35); }
   <div class="history" id="history" aria-label="直近7日"></div>
   <div class="next" id="nextIn"></div>
 
-  <footer>問題数 <span id="total"></span>問。きろくはこの端末のブラウザの中にだけ保存されます。</footer>
+  <footer>問題数 <span id="total"></span>問。バージョン <span id="ver"></span>。きろくはこの端末のブラウザの中にだけ保存されます。</footer>
 </div>
 <dialog class="past" id="pastDlg" aria-labelledby="pastTitle">
   <div class="past-head">
@@ -250,9 +250,9 @@ dialog.past::backdrop { background: rgba(0,0,0,.35); }
 </dialog>
 <div class="toast" id="toast"></div>
 
-<script src="problems.js?v=3"></script>
-<script src="generated.js?v=3"></script>
-<script src="core.js?v=3"></script>
+<script src="problems.js?v=3.0.0"></script>
+<script src="generated.js?v=3.0.0"></script>
+<script src="core.js?v=3.0.0"></script>
 <script>
 'use strict';
 
@@ -547,6 +547,7 @@ function tick() {
 setInterval(tick, 1000);
 
 $('total').textContent = ALL_PROBLEMS.length.toLocaleString();
+$('ver').textContent = APP_VERSION;
 render(); tick();
 </script>
 </body>
